@@ -94,8 +94,13 @@ export function useChecksTray({ checks, more = 0, conversation, folded, onToggle
   const shown = open.find((line) => line.id === (answering ?? picked)) ?? open[0];
   const list = useOpenInSight(shown?.id, folded);
   // Its buttons come under the finger that answered the one before, so a second press there would answer it unread.
-  const [stands, setStands] = useState<{ id: string | undefined; follows: boolean }>({ id: shown?.id, follows: false });
-  if (stands.id !== shown?.id) setStands({ id: shown?.id, follows: stands.id !== undefined && !open.some((line) => line.id === stands.id) });
+  const [stands, setStands] = useState<{ id: string | undefined; held: boolean }>({ id: shown?.id, held: false });
+  if (stands.id !== shown?.id) setStands({ id: shown?.id, held: stands.id !== undefined && !open.some((line) => line.id === stands.id) });
+  useEffect(() => {
+    if (!stands.held) return;
+    const timer = setTimeout(() => setStands((now) => (now === stands ? { ...now, held: false } : now)), NEXT_CHECK_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [stands]);
   // Folded, the line is the first question's but the one the box answers, which stands over its words already.
   const waiting = open.filter((line) => line.id !== answering);
   const first = fold?.folded ? waiting[0] : undefined;
@@ -133,7 +138,7 @@ export function useChecksTray({ checks, more = 0, conversation, folded, onToggle
             const onAway = folds.includes(line) ? () => putAway(line) : null;
             return (
               <li key={line.id} className="min-w-0 not-first:border-t not-first:border-hairline">
-                {line === shown ? <OpenCheck check={check} own={own} follows={stands.follows} answering={answering === check.id} agents={agents} now={now} missionCard={missionCard} presses={presses} phone={phone} onAway={onAway} />
+                {line === shown ? <OpenCheck check={check} own={own} held={stands.held} answering={answering === check.id} agents={agents} now={now} missionCard={missionCard} presses={presses} phone={phone} onAway={onAway} />
                   : <CheckRow check={check} own={own} text={line.text} phone={phone} column={presses.onFold !== undefined} onAway={onAway} onPress={() => setPicked(line.id)} />}
               </li>
             );
@@ -213,16 +218,10 @@ function CheckRow({ check, own, text, phone, column, onAway, onPress }: { check:
   );
 }
 
-function OpenCheck({ check, own, follows, answering, agents, now, missionCard, presses, phone, onAway }: { check: Check; own: boolean; /** It took the place of one just answered or put away. */ follows: boolean; answering: boolean; agents: readonly DeskAgent[]; now: number; missionCard?: (mission: string, thread: number, line: ReactNode) => ReactNode; presses: CheckPresses; phone: boolean; onAway: (() => void) | null }) {
+function OpenCheck({ check, own, held, answering, agents, now, missionCard, presses, phone, onAway }: { check: Check; own: boolean; /** It just took the place of one answered or put away. */ held: boolean; answering: boolean; agents: readonly DeskAgent[]; now: number; missionCard?: (mission: string, thread: number, line: ReactNode) => ReactNode; presses: CheckPresses; phone: boolean; onAway: (() => void) | null }) {
   const { t, i18n } = useInterfaceTranslation();
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
-  const [held, setHeld] = useState(follows);
-  useEffect(() => {
-    if (!held) return;
-    const timer = setTimeout(() => setHeld(false), NEXT_CHECK_HOLD_MS);
-    return () => clearTimeout(timer);
-  }, [held]);
   const { what } = check;
   const thread = checkThread(check);
   // A bot of another device that is away takes no answer until the two are connected again.

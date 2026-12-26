@@ -5,12 +5,13 @@ import { Blob as NodeBlob } from "node:buffer";
 import { configureAttachments } from "./attachments";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createActions } from "./actions";
 import { TooltipProvider } from "./components/ui/tooltip";
 import type { DeskItem } from "./desk";
 import { botBox, EMPTY_BOX, startBox, threadBox } from "./deskBoxes";
 import { questionQuote } from "./deskQuote";
+import { NEXT_CHECK_HOLD_MS } from "./components/desk/checks-tray";
 import { letGoTrays } from "./deskComposer";
 import { DESK_ROOM_CLOSED, openBot, openThread } from "./deskRoom";
 import { DeskScreen } from "./DeskScreen";
@@ -1121,6 +1122,8 @@ describe("a bot's lasting conversation", () => {
 
   // The next question's first button comes under the finger that answered the one before: a double tap answered it unread.
   it("holds the buttons of the question that takes an answered one's place for the length of a double tap, and none of one pressed open", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    onTestFinished(() => { vi.useRealTimers(); });
     await open();
     const next = question(8, 25, "언제 낼까요?", {}, ["화요일", "금요일"]);
     const last = question(9, 26, "어디에 둘까요?", {}, ["문서함", "메모"]);
@@ -1133,7 +1136,12 @@ describe("a bot's lasting conversation", () => {
     expect(held()).toBe(true);
     await press("[data-desk-check-act='choice-0']");
     expect(sends().map((sent) => sent.thread)).toEqual([7]);
-    await vi.waitFor(() => expect(held()).toBe(false));
+    await act(async () => { vi.advanceTimersByTime(NEXT_CHECK_HOLD_MS); });
+    expect(held()).toBe(false);
+    const fold = (folded: boolean) => act(async () => useShellStore.setState({ desk: { ...useShellStore.getState().desk!, lane: { ...DESK.lane, bot_sides: { [BOT]: { checks_folded: folded } } } } }));
+    await fold(true);
+    await fold(false);
+    expect(held(), "folded and opened again, it is not new").toBe(false);
     await press("[data-desk-check-row='desk:9:26']");
     expect(held(), "one pressed open is read already").toBe(false);
   });
