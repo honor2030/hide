@@ -27,7 +27,7 @@ import { answerView, NO_ANSWER_SOURCE, usePressedAnswer } from "../missionAnswer
 import { missionListed } from "../notices";
 import { useThreadEdges } from "../threadHistory";
 import { answerLineSent } from "../threadMission";
-import { CONVERSATION_NAVIGATE } from "../conversationScroll";
+import { CONVERSATION_NAVIGATE, CONVERSATION_RESIZED } from "../conversationScroll";
 import { useConversationFoot } from "../useConversationFoot";
 import type { AskLine } from "../components/open-asks";
 import { questionQuote } from "../deskQuote";
@@ -261,8 +261,14 @@ export function BotTalk({ bot, thread, row, page, box, lasting = false, drawn = 
   const { goItem } = tray;
   useEffect(() => {
     if (seek === null || held === null) return;
-    stick.current = false;
-    goItem(seek.item, true);
+    // A question that is the last thing said stands at the end, which goes on following what comes after it.
+    if (seek.ask && !beyond && seek.item === lastItem) {
+      stick.current = true;
+      scroller.current?.dispatchEvent(new Event(CONVERSATION_RESIZED));
+    } else {
+      stick.current = false;
+      goItem(seek.item, true);
+    }
     patch({ talkSeek: null });
   }, [seek, held === null]);
 

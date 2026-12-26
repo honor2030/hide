@@ -17,7 +17,7 @@ const MINUTE = 60_000;
 const TALK = 40;
 /** With `asks`: the messages a page of a conversation carries, as the core's (`DESK_THREAD_PAGE_ITEMS`), and where the questions stand. */
 const PAGE = 100;
-export const ASKS = { last: 440, old: 61, recent: 389, thread: 45, threadItem: 250 } as const;
+export const ASKS = { last: 440, old: 61, recent: 389, thread: 45, threadItem: 130, threadLast: 300 } as const;
 
 /** The pull request thread 42's session opened, as the computer's PR list holds it. */
 export const MADE_PR = { number: 3741, title: "mention 버튼 정리", url: "https://github.com/with-hide/hide/pull/3741" };
@@ -137,7 +137,7 @@ export function botRoom(off: () => boolean, files: () => readonly PhoneFileWire[
   const frame = (): ServerFrame => ({ type: "bots", agents: off() ? [] : AGENTS, bots: [bot("hide", "Hide", null), bot("notes", "메모", { animal: "fox", color: "teal" })], rows: rows(), asks: [], resting: [] } as ServerFrame);
   const page = (number: number, before?: unknown): PhoneThreadPage => {
     if (asks() && number === TALK) return { ...talkPage(), ...paged(long(ASKS.last), before) };
-    if (asks() && number === ASKS.thread) return { row: rows().find((one) => one.number === number)!, head: { item: 1, text: "긴 조사 정리해 줘", mentions: [], files: [], at_unix_ms: at(60) }, ...paged(long(ASKS.threadItem), before), queued: [], selection: threadPick };
+    if (asks() && number === ASKS.thread) return { row: rows().find((one) => one.number === number)!, head: { item: 1, text: "긴 조사 정리해 줘", mentions: [], files: [], at_unix_ms: at(60) }, ...paged(long(ASKS.threadLast), before), queued: [], selection: threadPick };
     if (number === TALK) return talkPage();
     if (number === 50 && opened) {
       const start = said(opened.item) as Extract<PhoneItem, { kind: "reply" }>;

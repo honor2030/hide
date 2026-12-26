@@ -742,10 +742,13 @@ it("draws a thread's question as one line of 내 차례 that opens the thread at
     await click("[data-phone-bot-ask] button");
     expect(q("[data-phone-bot-thread]")!.getAttribute("data-phone-bot-thread")).toBe("12");
     expect(calls().at(-1)!.call).toEqual({ read: { thread: 12 } });
-    // It opens at the card and not where the thread was last read; the press is spent once the page stands.
+    // It names the card, so the thread does not open where it was last read; the press is spent once the page stands.
     expect(store.usePhone.getState().talkSeek).toMatchObject({ thread: 12, item: 40 });
+    const placed = scrollPlaces();
     await answer({ ok: true, value: page() });
     expect(store.usePhone.getState().talkSeek).toBeNull();
+    // The card is the last thing said, so it opens at its newest line and follows what comes (useConversationFoot).
+    expect(placed.at(-1)).toBe(900);
     // The desktop's thread at the phone's size: its head names the thread, and the card is the desktop's, headed by the asking bot.
     expect(q("[data-phone-thread-title]")!.textContent).toBe("#12 Check the 1.3.1 signing");
     expect(q("[data-desk-ask-card=waiting]")!.getAttribute("aria-label")).toBe("Bot deploy asks you");

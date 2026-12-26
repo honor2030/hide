@@ -510,7 +510,7 @@ export type PhoneState = {
   startOpen: number | null;
   threadsOpen: boolean;
   /** A message the open conversation or thread goes to and lights once (`대화에서 보기`, a found word; contract B20, B23); taken when it went. */
-  talkSeek: { thread: number; item: number; press: number } | null;
+  talkSeek: { thread: number; item: number; press: number; ask?: true } | null;
   /** The bot's page the 에이전트 tab showed when another tab's page opened, which pressing the 에이전트 tab opens again (mission-135); kept in memory only. */
   botKept: BotPlace | null;
   /** Settings, opened from the top button of a list over the tab it was opened on (PRD Hide Bot 2 B35). */
@@ -1336,7 +1336,7 @@ function askSeek(state: PhoneState, bot: string, thread: number, id: string, kin
   if (item === null) return null;
   const of = state.bots?.bots.find((one) => one.id === bot);
   if (of?.conversation?.number === thread && of.checks !== undefined) return null;
-  return { talkSeek: seekOf(state, thread, item) };
+  return { talkSeek: { ...seekOf(state, thread, item), ask: true } };
 }
 
 /** Opens the thread ask `id` of kind `kind` stands in, at the question: from its line in 내 차례 or from `확인할 것` over a bot's box. */
