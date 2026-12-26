@@ -1119,6 +1119,25 @@ describe("a bot's lasting conversation", () => {
     expect(find("[data-desk-checks-head]")?.textContent).toContain("확인할 것 3");
   });
 
+  // The next question's first button comes under the finger that answered the one before: a double tap answered it unread.
+  it("holds the buttons of the question that takes an answered one's place for the length of a double tap, and none of one pressed open", async () => {
+    await open();
+    const next = question(8, 25, "언제 낼까요?", {}, ["화요일", "금요일"]);
+    const last = question(9, 26, "어디에 둘까요?", {}, ["문서함", "메모"]);
+    await waits(question(7, 24, "지울까요?", {}, ["지우기", "남기기"]), next, last);
+    const held = () => find("[data-desk-check-act='choice-0']")!.hasAttribute("disabled");
+    expect(held(), "the first to open").toBe(false);
+    await press("[data-desk-check-act='choice-0']");
+    await waits(next, last);
+    expect(opened()).toBe("desk:8:25");
+    expect(held()).toBe(true);
+    await press("[data-desk-check-act='choice-0']");
+    expect(sends().map((sent) => sent.thread)).toEqual([7]);
+    await vi.waitFor(() => expect(held()).toBe(false));
+    await press("[data-desk-check-row='desk:9:26']");
+    expect(held(), "one pressed open is read already").toBe(false);
+  });
+
   it("puts a question being answered away and back by itself, the main box keeping its words", async () => {
     await open();
     await waits(question(7, 24, "이슈로 남길까요?"), question(8, 25, "언제 낼까요?"));
