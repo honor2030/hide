@@ -28,9 +28,10 @@ const SYNC_REQUEST_TIMEOUT: Duration = Duration::from_secs(1);
 const REMOTE_SYNC_REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 const ASYNC_OPERATION_TICK_INTERVAL: Duration = Duration::from_millis(250);
 /// The room a publish that a wake asked for leaves before the next such one.
-/// Each rebuilds every pane and
-/// agent under the runtime lock, so publishes back to back leave the letter
-/// store and the commands waiting on that lock no turn until they time out.
+/// Each rebuilds every pane and agent under the runtime lock, so publishes
+/// back to back leave the letter store and the commands waiting on that lock
+/// no turn until they time out. A pane or tab drawn ahead of the engine does
+/// not wait it out (`RepublishWaker::wake_drawn`).
 const PUBLISH_GAP: Duration = Duration::from_millis(100);
 const CATALOG_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 const RECONNECT_INITIAL_DELAY: Duration = Duration::from_millis(100);
@@ -296,6 +297,9 @@ pub(crate) struct RepublishFlags {
     /// next publish (`RepublishWaker::asking`); without one, a read equal to
     /// the last one published is not published again.
     asked: AtomicBool,
+    /// One of them drew a pane or a tab the operator is waiting to see, so the
+    /// publish does not wait out `PUBLISH_GAP`.
+    drawn: AtomicBool,
 }
 
 impl RepublishFlags {
@@ -303,19 +307,26 @@ impl RepublishFlags {
     /// lands during the publish asks for the next one rather than being
     /// lost; answers whether one of them asked for a publish.
     fn take(&self) -> bool {
+        self.drawn.store(false, Ordering::Release);
         self.pending.store(false, Ordering::Release);
         self.asked.swap(false, Ordering::AcqRel)
     }
+
+    /// Whether a wake not taken yet is published without the gap.
+    fn drawn(&self) -> bool {
+        self.drawn.load(Ordering::Acquire)
+    }
 }
 
-/// Wakes the local coordinator to publish its session again at once. The
+/// Wakes the local coordinator to publish its session again: at once after a
+/// quiet moment, and within `PUBLISH_GAP` of the last publish when that gap
+/// ends, except for what is drawn ahead of the engine (`wake_drawn`). The
 /// engine wakes it when its session changed; the core when it has drawn a
 /// created tab or a predicted pane geometry ahead of the engine, or taken one
 /// back, and the overlay rides the next ingest (PRD instant-pane-topology
 /// D-05, D-07), or when anything else it lays on a publish moved. Wakes that
 /// arrive before the coordinator takes the first are one publish, so a burst
-/// cannot queue publishes, and one that follows a publish waits out
-/// `PUBLISH_GAP`.
+/// cannot queue publishes.
 #[derive(Clone)]
 pub(crate) struct RepublishWaker {
     sender: Sender<CoordinatorMessage>,
@@ -355,6 +366,18 @@ impl RepublishWaker {
             self.flags.asked.store(true, Ordering::Release);
         }
         if !self.flags.pending.swap(true, Ordering::AcqRel) {
+            let _ = self.sender.send(CoordinatorMessage::Republish);
+        }
+    }
+
+    /// `wake` for a pane or a tab drawn ahead of the engine, which the operator
+    /// is looking at: published at once, whatever the last publish left. A
+    /// wake already held back has no message in the mailbox, so this sends its
+    /// own, one until the coordinator takes it.
+    pub(crate) fn wake_drawn(&self) {
+        self.flags.asked.store(true, Ordering::Release);
+        self.flags.pending.store(true, Ordering::Release);
+        if !self.flags.drawn.swap(true, Ordering::AcqRel) {
             let _ = self.sender.send(CoordinatorMessage::Republish);
         }
     }

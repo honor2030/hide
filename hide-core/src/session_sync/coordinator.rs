@@ -596,9 +596,11 @@ fn run_coordinator(
             Ok(CoordinatorMessage::Republish) => {
                 // A wake right after a publish waits out the gap with its
                 // mark untaken, so the wakes that follow join it, and the
-                // read made when it is due carries the last of them.
+                // read made when it is due carries the last of them. What is
+                // drawn ahead of the engine goes now, and takes them with it.
                 if pulled.is_some()
                     && !settle
+                    && !republish.drawn()
                     && let Some(at) = held_until(published_at, Instant::now())
                 {
                     republish_at = Some(at);
@@ -2211,6 +2213,21 @@ mod worktree_observer_tests {
         let room = began.elapsed().as_millis() / PUBLISH_GAP.as_millis();
         assert!(read as u128 <= room + 2, "{read} reads in {room} gaps");
         assert_eq!(agents(), 0);
+        // What is drawn ahead of the engine is published inside the gap: more
+        // of them end in some stretch than the gaps in it would let through.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let (from, began) = (engine.calls_of("session").len(), Instant::now());
+            while began.elapsed() < PUBLISH_GAP * 3 {
+                waker.wake_drawn();
+                std::thread::yield_now();
+            }
+            let read = engine.calls_of("session").len() - from;
+            if read as u128 > began.elapsed().as_millis() / PUBLISH_GAP.as_millis() + 2 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "a drawn pane waited out the gap");
+        }
         started.store(true, Ordering::Release);
         waker.wake();
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -2222,6 +2239,32 @@ mod worktree_observer_tests {
             std::thread::yield_now();
         }
         drop(coordinator);
+    }
+
+    /// A split the operator presses while agents keep the coordinator busy is
+    /// drawn at once, not when the gap ends, and takes the held wake with it.
+    #[test]
+    fn a_drawn_pane_is_published_inside_the_gap() {
+        let (sender, mailbox) = std::sync::mpsc::channel();
+        let flags = Arc::new(RepublishFlags::default());
+        let waker = RepublishWaker::asking(sender, Arc::clone(&flags));
+        // Held back: its message is spent and its mark stands.
+        waker.wake();
+        assert!(matches!(
+            mailbox.try_recv(),
+            Ok(CoordinatorMessage::Republish)
+        ));
+        assert!(!flags.drawn());
+        waker.wake_drawn();
+        waker.wake_drawn();
+        assert!(matches!(
+            mailbox.try_recv(),
+            Ok(CoordinatorMessage::Republish)
+        ));
+        assert!(mailbox.try_recv().is_err(), "a burst is one message");
+        assert!(flags.drawn());
+        assert!(flags.take());
+        assert!(!flags.drawn(), "the next wake waits out the gap again");
     }
 
     #[test]

@@ -1350,7 +1350,7 @@ impl Runtime {
             (None, _) => {
                 self.pane_operations.remove(id);
                 self.op_timings.finish(id, "stopped");
-                self.request_republish();
+                self.request_drawn_republish();
             }
             (
                 Some(PaneControlAction::Resize {
@@ -1369,7 +1369,7 @@ impl Runtime {
                     && operation.prediction != prediction
                 {
                     operation.prediction = prediction;
-                    self.request_republish();
+                    self.request_drawn_republish();
                 }
             }
             _ => {}
@@ -1394,7 +1394,7 @@ impl Runtime {
             "pane_id": operation.target_id, "code": code,
         }));
         self.set_error(code, message, false);
-        self.request_republish();
+        self.request_drawn_republish();
     }
 
     /// Queues a turn of `target`'s tab line for a split right a worker makes
@@ -1508,7 +1508,7 @@ impl Runtime {
         // A resize behind an unsent resize of the same pane and axis moves
         // that one further instead, so a drag cannot fill the line.
         if self.fold_queued_resize(&scope_id, &action) {
-            self.request_republish();
+            self.request_drawn_republish();
             self.sync_recent_closed_snapshot();
             return true;
         }
@@ -1541,7 +1541,7 @@ impl Runtime {
             self.sync_input_requests();
         }
         if self.pane_operations[&id].prediction.is_some() {
-            self.request_republish();
+            self.request_drawn_republish();
         }
         self.sync_recent_closed_snapshot();
         self.pump_geometry_queue(&scope_id);
@@ -1583,7 +1583,7 @@ impl Runtime {
             operation.deadline_at_unix_ms =
                 Some(unix_milliseconds().saturating_add(CLOSE_STAGE_TIMEOUT_MS));
         }
-        self.request_republish();
+        self.request_drawn_republish();
         self.settle_pane_operation_from_known_topology(&id);
         self.sync_recent_closed_snapshot();
     }
@@ -1612,7 +1612,7 @@ impl Runtime {
             "tab_id": operation.scope_id,
             "pane_id": created,
         }));
-        self.request_republish();
+        self.request_drawn_republish();
         self.pump_geometry_queue(&operation.scope_id);
         self.sync_recent_closed_snapshot();
     }
@@ -1673,7 +1673,7 @@ impl Runtime {
             "pane.close.queued",
             format!("Closing pane {pane_id} after the operations ahead of it"),
         );
-        self.request_republish();
+        self.request_drawn_republish();
         self.sync_recent_closed_snapshot();
         true
     }
@@ -2009,7 +2009,7 @@ impl Runtime {
             .collect::<Vec<_>>();
         let answer = apply(self);
         if self.drawn_close_keys() != before {
-            self.request_republish();
+            self.request_drawn_republish();
             self.pump_geometry_queues();
         }
         answer
@@ -2376,7 +2376,7 @@ impl Runtime {
                             },
                             created: created.to_owned(),
                         });
-                        self.request_republish();
+                        self.request_drawn_republish();
                     }
                     // Keys typed since the split was asked for belong to
                     // the pane the engine just named, and to no other, once its
