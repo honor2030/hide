@@ -14,7 +14,7 @@ import { botRefusalText, focusBotBox } from "./BotBox";
 import { answerBot, boxKey, continueFromPhone, foldAsks, retryFromPhone, talkMoreFromPhone } from "./botThreads";
 import { pressAutomation } from "./connection";
 import type { PhoneAutomation, PhoneBot } from "./protocol";
-import { openMission, openThread, patch, setBotDraft, usePhone } from "./store";
+import { openMission, openThread, openThreadAsk, patch, setBotDraft, usePhone } from "./store";
 import { foldOverBox, useOverBoxFold } from "./viewport";
 
 const NO_AUTOMATIONS: readonly PhoneAutomation[] = [];
@@ -82,7 +82,7 @@ export function usePhoneChecks(bot: PhoneBot, conversation: number | null): { tr
       const thread = checkThread(check);
       const item = deskAskItem(check.id);
       if (thread === conversation && item !== null) patch({ talkSeek: { thread: conversation!, item, press: Date.now() } });
-      else if (thread !== null) openThread(bot.id, thread);
+      else if (thread !== null) openThreadAsk(bot.id, thread, check.id, check.what.kind);
     },
     onMission: openMission,
     onRetry: async (check) => {

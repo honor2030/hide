@@ -13,6 +13,7 @@ import type { PressedAnswer } from "../missionAnswer";
 import type { DeskAgentId, InputQueue, SessionThreadFindSection, ThreadLeftover } from "../snapshot";
 import type { LiveTurnFacts } from "../desk";
 import type { DeskQuote } from "../deskQuote";
+import { deskAskItem } from "../ownAsks";
 import type { NoticeStanding, PhoneNotices } from "./protocol";
 import type { AgentGroup, AgentKey, AutomationAction, Conversation, DetailTab, DetailView, LookRow, Notice, Notifications, OtherMachine, PhoneAgent, PhoneAsk, PhoneDevice, PhoneAutomation, PhoneItem, PrFileChange, PhoneMission, PhonePr, PhonePrFeedback, PhonePrProject, PhoneThreadPage, PhoneThreadRow, PhoneThreadUpdate, PhoneUsage, Refusal, RowsState, Running, ServerFrame, StartCatalog } from "./protocol";
 import { GROUP_ORDER, askOf, askThread, inputFailure, keyTag, listedAgents, mergeConversation, missionsOnWire, ownListedOf, rejoined, renumbered, sameKey, type OwnListed } from "./protocol";
@@ -1323,6 +1324,29 @@ export function openThread(bot: string, thread: number, item?: number): void {
   });
 }
 
+/** The kinds of ask that stand on a message of their thread; a session's, a mission's and a stop's are asked elsewhere. */
+const ASKED_IN_THREAD: ReadonlySet<string> = new Set(["question", "bot", "approval"]);
+
+/**
+ * The message of `thread` a press on ask `id` goes to, so a long thread left further up opens at what it asks and not where it
+ * was last read. None for one asked elsewhere, or in the bot's conversation while its question stands over the box (`checks`).
+ */
+function askSeek(state: PhoneState, bot: string, thread: number, id: string, kind: string): Pick<PhoneState, "talkSeek"> | null {
+  const item = ASKED_IN_THREAD.has(kind) && askThread(id) === thread ? deskAskItem(id) : null;
+  if (item === null) return null;
+  const of = state.bots?.bots.find((one) => one.id === bot);
+  if (of?.conversation?.number === thread && of.checks !== undefined) return null;
+  return { talkSeek: seekOf(state, thread, item) };
+}
+
+/** Opens the thread ask `id` of kind `kind` stands in, at the question: from its line in 내 차례 or from `확인할 것` over a bot's box. */
+export function openThreadAsk(bot: string, thread: number, id: string, kind: string): void {
+  usePhone.setState((state) => {
+    const to = threadPlace(state, bot, thread);
+    return { ...placeFields(state, to), backTrail: trailTo(state, to), ...askSeek(state, bot, thread, id, kind) };
+  });
+}
+
 /** Thread `thread`'s row wherever the phone holds it: the frame's, else one it read past the frame. */
 export function heldRow(state: Pick<PhoneState, "bots" | "botRoomOlder">, thread: number): PhoneThreadRow | null {
   return state.bots?.rows.find((row) => row.number === thread) ?? state.botRoomOlder?.rows.find((row) => row.number === thread) ?? null;
@@ -1399,7 +1423,7 @@ export function openBotAsk(id: string): void {
     // A notice waiting on the frame already recorded where it was tapped from.
     const to = threadPlace(state, bot, thread);
     const backTrail = state.botNoticed !== null ? state.backTrail : trailTo(state, to);
-    return { ...placeFields(state, to), unpressed, botNoticed: null, botRefusal: null, backTrail };
+    return { ...placeFields(state, to), unpressed, botNoticed: null, botRefusal: null, backTrail, ...(ask ? askSeek(state, bot, thread, id, ask.ask.kind) : {}) };
   });
 }
 

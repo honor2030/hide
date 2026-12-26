@@ -5,7 +5,7 @@ import { askThread } from "../botTalk";
 import { BotAskRow, BotReadRow } from "./BotsScreen";
 import { MissionAskRows } from "./MissionsScreen";
 import type { KindRows } from "./gather";
-import { openMission, openThread } from "./store";
+import { openMission, openThread, openThreadAsk } from "./store";
 import { openFoldedSession } from "./connection";
 
 /** This computer's own lines of one kind in one group; `computer` is the gathered view's name of this computer, drawn under each. */
@@ -18,7 +18,7 @@ export function OwnRows({ own, computer }: { own: KindRows; computer?: string })
     case "desk_rests":
       return (
         <ul data-phone-bot-asks={own.kind === "desk_asks" ? own.rows.length : undefined} data-phone-bot-rests={own.kind === "desk_rests" ? own.rows.length : undefined}>
-          {own.rows.map(({ ask, bot, room, missions }) => <BotAskRow key={ask.id} ask={ask} bot={bot} missions={missions} rest={own.kind === "desk_rests"} computer={computer} onOpen={() => (ask.ask.kind === "mission" ? openMission(ask.ask.mission) : openFoldedSession(ask.pane_id, ask.device_id, ask.ask.kind === "session" ? ask.ask.name : "") || openThread(room, askThread(ask)))} />)}
+          {own.rows.map(({ ask, bot, room, missions }) => <BotAskRow key={ask.id} ask={ask} bot={bot} missions={missions} rest={own.kind === "desk_rests"} computer={computer} onOpen={() => (ask.ask.kind === "mission" ? openMission(ask.ask.mission) : openFoldedSession(ask.pane_id, ask.device_id, ask.ask.kind === "session" ? ask.ask.name : "") || openThreadAsk(room, askThread(ask), ask.id, ask.ask.kind))} />)}
         </ul>
       );
     case "desk_reads":

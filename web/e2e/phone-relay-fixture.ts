@@ -154,6 +154,8 @@ export async function startPhoneRelay(port = 0) {
     botRoom: false, botAuthors: false, agentsOff: false,
     /** The bot has its lasting conversation (mission-160); without it the computer is an older one, whose bots keep a list of posts. */
     botTalk: false,
+    /** That conversation is long and three questions wait over its box, one of them asked pages back and one in a long thread (`ASKS`). */
+    botAsks: false,
     /** The computer takes another agent for a thread's next turn and `새 주제로 시작` (`switch` in its hello, mission-163). */
     switch: false,
     /** The computer folds a thread's question card in its core (`ask_fold` in its hello, `bot_ask_fold`). */
@@ -203,7 +205,7 @@ export async function startPhoneRelay(port = 0) {
     if (!upload?.ended) return undefined;
     state.sent.set(`${stage}-${upload.name}`, Buffer.concat(upload.parts));
     return upload.name;
-  }, () => state.threadMade, () => state.tray, () => state.botAuthors, () => state.botTalk, () => state.switch, () => state.checks);
+  }, () => state.threadMade, () => state.tray, () => state.botAuthors, () => state.botTalk, () => state.switch, () => state.checks, () => state.botAsks);
   const wire = { binaryFrames: 0 };
   /** Where the conversation was read back to on this open. */
   let read = { end: 0 };

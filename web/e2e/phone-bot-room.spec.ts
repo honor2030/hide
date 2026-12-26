@@ -9,6 +9,7 @@
 
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
+import { ASKS } from "./phone-bot-room-fixture";
 import { atRest, pairRelay, relayTest as test } from "./phone-relay-fixture";
 import { screenshot } from "./wire";
 import { openHead, pressHeadRow } from "./phone-head";
@@ -468,4 +469,32 @@ test("a computer that takes a switch starts a new topic from the room's name and
   await expect(bar.locator("[data-desk-switch-next]")).toHaveText("다음 메시지부터");
   await expect(bar.locator('[data-desk-bar="agent"]')).toHaveAttribute("aria-label", /^Codex/);
   await screenshot(page, "phone-bot-switch-waits");
+});
+
+// A thread comes back where it was read, so a press on its question has to say which message it goes to: left further up, the
+// question stood screens below with nothing to say so. Only a page laid out and scrolled shows it.
+test("a question pressed over the bot's box opens its long thread at the question, though the thread was left further up", async ({ page, relay }) => {
+  relay.state.bots = relay.state.botRoom = relay.state.botTalk = relay.state.askFold = relay.state.botAsks = true;
+  await pairRelay(page, relay);
+  await page.locator('[data-phone-bot="hide"] button').tap();
+  const checks = page.locator("[data-desk-checks]");
+  await checks.locator("[data-tray-unfold]").tap();
+  await checks.locator(`[data-desk-check-row="desk:${ASKS.thread}:${ASKS.threadItem}"]`).tap();
+  // The room keeps the question open while its thread is on view.
+  const name = checks.locator(`[data-desk-check-open="${ASKS.thread}"]`);
+  await name.tap();
+  const thread = page.locator(`[data-phone-bot-thread="${ASKS.thread}"]`);
+  const card = thread.locator("[data-desk-ask-question]");
+  await expect(card).toBeInViewport();
+
+  // Left some screens above the question.
+  const scroller = thread.locator(":scope > div.overflow-auto");
+  await scroller.hover();
+  await page.mouse.wheel(0, -4000);
+  await expect(card).not.toBeInViewport();
+  await page.locator('[data-phone-back="thread"]').tap();
+
+  await name.tap();
+  await expect(card).toBeInViewport();
+  await screenshot(page, "phone-bot-ask-in-thread");
 });

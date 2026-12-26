@@ -6,6 +6,8 @@
 // Views, led the fixture's mission and opened pull request 3741, as the core puts it on the thread's row, and a reply names the
 // mission and the fixture's automation (phone-thread-head). With `talk` the bot has its lasting conversation, thread 40, whose
 // messages the threads started from (mission-160); without it the computer is an older one, whose bots keep a list of posts.
+// With `asks` that conversation is long, read in the core's pages, and what waits on the operator stands over its box
+// (`checks`): a question of the bot's own several pages back, one near the end, and one a long thread asks.
 
 import type { BotSelect, PhoneBot, PhoneFile, PhoneFileWire, PhoneItem, PhoneThreadMade, PhoneThreadPage, PhoneThreadRow, ServerFrame } from "../src/mobile/protocol";
 import type { DeskAgent, DeskAgentId } from "../src/snapshot";
@@ -13,6 +15,9 @@ import type { DeskAgent, DeskAgentId } from "../src/snapshot";
 const MINUTE = 60_000;
 /** The bot's lasting conversation with `talk`. */
 const TALK = 40;
+/** With `asks`: the messages a page of a conversation carries, as the core's (`DESK_THREAD_PAGE_ITEMS`), and where the questions stand. */
+const PAGE = 100;
+export const ASKS = { last: 440, old: 61, recent: 389, thread: 45, threadItem: 250 } as const;
 
 /** The pull request thread 42's session opened, as the computer's PR list holds it. */
 export const MADE_PR = { number: 3741, title: "mention 버튼 정리", url: "https://github.com/with-hide/hide/pull/3741" };
@@ -48,7 +53,7 @@ type Pick = { agent: DeskAgentId | null; model: string | null; effort: string | 
  * its uploaded files (`stages`, with the name each was uploaded under in `uploaded`) opens thread 49 with them as the core's
  * `PhoneFile`s, so the phone reads its thread back as hided's would.
  */
-export function botRoom(off: () => boolean, files: () => readonly PhoneFileWire[] = () => [], uploaded: (stage: string) => string | undefined = () => undefined, made: () => boolean = () => false, tray: () => boolean = () => false, authors: () => boolean = () => false, talk: () => boolean = () => false, switches: () => boolean = () => false, checks: () => boolean = () => false) {
+export function botRoom(off: () => boolean, files: () => readonly PhoneFileWire[] = () => [], uploaded: (stage: string) => string | undefined = () => undefined, made: () => boolean = () => false, tray: () => boolean = () => false, authors: () => boolean = () => false, talk: () => boolean = () => false, switches: () => boolean = () => false, checks: () => boolean = () => false, asks: () => boolean = () => false) {
   const now = Date.now();
   const at = (minutes: number) => now - minutes * MINUTE;
   const picks: Record<string, Pick> = { hide: { agent: "claude", model: "opus", effort: "high", profile: null }, notes: { agent: null, model: null, effort: null, profile: null } };
@@ -78,6 +83,7 @@ export function botRoom(off: () => boolean, files: () => readonly PhoneFileWire[
     row(43, "갤러리 캡처 라이트·다크로 비교해 줘", 4, { replies: 4, sessions: 1, state: "asking", unread: true, mark: "turn", line: { kind: "text", text: "다크 모드도 찍을지 정해 주세요" } }),
     row(44, "어제 머지된 PR 요약해 줘", 3, { agent: "codex", unread: true, line: { kind: "text", text: "어제 머지된 PR은 6개예요. 대부분 Hide Bot 화면 정리예요." } }),
     row(48, "온보딩 문구 두 안 비교해 줘", 2, { replies: 2, state: "asking", mark: "turn", mark_read: true, line: { kind: "text", text: "A안과 B안 중 고르기" } }),
+    ...(asks() ? [row(ASKS.thread, "긴 조사 정리해 줘", 6, { ...from(28), replies: 70, state: "asking", mark: "turn", line: { kind: "text", text: "조사 범위를 정해 주세요" } })] : []),
     ...(opened ? [row(50, opened.text, 0, { ...from(opened.item, "operator"), replies: 0, state: "thinking", mark: "going" })] : []),
     ...(posted ? [row(49, posted.text, 0, { files: posted.files.length, replies: 1, sessions: 0, line: { kind: "text", text: "로그를 읽고 있어요." } })] : []),
   ];
@@ -89,7 +95,7 @@ export function botRoom(off: () => boolean, files: () => readonly PhoneFileWire[
   const bot = (id: string, name: string, look: { animal: "fox"; color: "teal" } | null) => {
     const pick = shown(id);
     return { id, name, default: id === "hide", look, agent: pick.agent, model: label(pick.agent, pick.model, "models"), effort: label(pick.agent, pick.effort, "efforts"), selection: pick,
-      unread: id === "hide" && !authors(), turn: id === "hide" && !authors(), counts: id === "hide" && !authors() ? { asking: 2, active: 1 } : { asking: 0, active: 0 }, more: false, ...(talk() ? { rows_rev: 1, conversation: id === "hide" ? { number: TALK, rev: talkRow().rev, row: talkRow() } : null, listed: 6 } : {}), ...(id === "hide" && checks() ? { checks: waits } : {}) };
+      unread: id === "hide" && !authors(), turn: id === "hide" && !authors(), counts: id === "hide" && !authors() ? { asking: 2, active: 1 } : { asking: 0, active: 0 }, more: false, ...(talk() ? { rows_rev: 1, conversation: id === "hide" ? { number: TALK, rev: talkRow().rev, row: talkRow() } : null, listed: 6 } : {}), ...(id === "hide" && checks() ? { checks: waits } : id === "hide" && asks() ? { checks: longWaits() } : {}) };
   };
   const talkRow = () => row(TALK, "Hide", 3, { source: "conversation", mark: "quiet" });
   /** What waits over the bot's main box, in the core's order: a thread's question with choices, two more and one that stopped. */
@@ -100,6 +106,27 @@ export function botRoom(off: () => boolean, files: () => readonly PhoneFileWire[
     { id: "desk:44:2", thread: 44, title: "PR 요약", since_unix_ms: at(6), folds: true, what: { kind: "stopped" } },
   ];
   /** The conversation: thirty messages in turn, which fill more than a screen. */
+  const ask = (id: number, question: string, choices: string[]): PhoneItem => ({ kind: "ask", id, question, choices, session: null, at_ms: at(40), answer: answers.get(id) ? { text: answers.get(id)!, at_ms: at(0), way: "choice" } : null, replaced: false }) as PhoneItem;
+  /** The answers given with `asks`, by the question's item. */
+  const answers = new Map<number, string>();
+  /** The questions waiting with `asks`, as the core lists them over the bot's box, the oldest first. */
+  const asked = () => [
+    { id: ASKS.old, thread: TALK, title: "Hide", question: "지난주 정리본을 지울까요?\n\n지우면 되돌릴 수 없어요.", choices: ["지우기", "남기기"] },
+    { id: ASKS.threadItem, thread: ASKS.thread, title: "긴 조사 정리해 줘", question: "조사 범위를 어디까지로 할까요?", choices: ["이번 주만", "한 달치"] },
+    { id: ASKS.recent, thread: TALK, title: "Hide", question: "회의록은 어디에 둘까요?", choices: ["문서함", "메모"] },
+  ].filter((one) => !answers.has(one.id));
+  const longWaits = () => asked().map((one, index) => ({ id: `desk:${one.thread}:${one.id}`, thread: one.thread, title: one.title, since_unix_ms: at(30 - index), folds: true, what: { kind: "question", question: one.question, choices: one.choices, item: one.id, writes: true } }));
+  /** A long conversation or thread read as the core reads one: the newest page, or the one before `before`. */
+  const paged = (all: PhoneItem[], before: unknown): Pick<PhoneThreadPage, "items" | "more"> => {
+    const upTo = before === undefined ? all : all.filter((item) => item.id < Number(before));
+    return { items: upTo.slice(-PAGE), more: upTo.length > PAGE };
+  };
+  const long = (last: number): PhoneItem[] => Array.from({ length: last - 1 }, (_, index) => index + 2).map((id) => {
+    const question = asked().find((one) => one.id === id && (last === ASKS.last) === (one.thread === TALK));
+    if (question) return ask(id, question.question, question.choices);
+    const item = said(id);
+    return item.kind === "reply" ? { ...item, text: Array.from({ length: 1 + (id % 7) }, (_, line) => `${id}번째 답의 ${line + 1}번째 문단이에요. 살펴본 것과 남은 것을 차례로 적어 두었으니 필요할 때 읽어 주세요.`).join("\n\n") } : item;
+  });
   const said = (id: number): PhoneItem => (id % 2 === 0
     ? { kind: "user", id, text: `${id}번째 부탁이에요. 하나만 봐 줘.`, at_ms: at(40 - id), mentions: [], files: [] }
     : { kind: "reply", id, agent: "claude", text: `${id}번째 답이에요. 살펴보고 알려 드릴게요.`, at_ms: at(40 - id), state: "done", sessions: [], missions: [] });
@@ -108,7 +135,9 @@ export function botRoom(off: () => boolean, files: () => readonly PhoneFileWire[
     items: [...Array.from({ length: 28 }, (_, index) => said(index + 2)), ...told], more: false, queued: [], selection: threadPick,
   });
   const frame = (): ServerFrame => ({ type: "bots", agents: off() ? [] : AGENTS, bots: [bot("hide", "Hide", null), bot("notes", "메모", { animal: "fox", color: "teal" })], rows: rows(), asks: [], resting: [] } as ServerFrame);
-  const page = (number: number): PhoneThreadPage => {
+  const page = (number: number, before?: unknown): PhoneThreadPage => {
+    if (asks() && number === TALK) return { ...talkPage(), ...paged(long(ASKS.last), before) };
+    if (asks() && number === ASKS.thread) return { row: rows().find((one) => one.number === number)!, head: { item: 1, text: "긴 조사 정리해 줘", mentions: [], files: [], at_unix_ms: at(60) }, ...paged(long(ASKS.threadItem), before), queued: [], selection: threadPick };
     if (number === TALK) return talkPage();
     if (number === 50 && opened) {
       const start = said(opened.item) as Extract<PhoneItem, { kind: "reply" }>;
@@ -158,7 +187,7 @@ export function botRoom(off: () => boolean, files: () => readonly PhoneFileWire[
   };
   /** hided's answer to one `bot_thread` call: a thread's page, the room's older rows (none), or a post taken. */
   const answer = (call: Record<string, Record<string, unknown>>): { ok: boolean; value?: unknown; code?: string } => {
-    if (call.read) return { ok: true, value: page(Number(call.read.thread)) };
+    if (call.read) return { ok: true, value: page(Number(call.read.thread), call.read.before) };
     if (call.list) return { ok: true, value: { rows: [], more: false } };
     // `새 주제로 시작`: the room gains its divider, read again on its next page (mission-163).
     if (call.topic && switches()) {
@@ -176,6 +205,11 @@ export function botRoom(off: () => boolean, files: () => readonly PhoneFileWire[
       if (start) {
         opened = { item: start.item, text: String(call.send.text) };
         return { ok: true, value: { thread: 50 } };
+      }
+      if (asks() && call.send.way === "choice") {
+        answers.set(Number(call.send.ask), String(call.send.text));
+        revs[TALK] = (revs[TALK] ?? 1) + 1;
+        return { ok: true, value: { thread: call.send.thread } };
       }
       if (call.send.thread === 43) return { ok: true, value: { thread: 43 } };
       if (call.send.source === "conversation") {

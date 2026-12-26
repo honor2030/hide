@@ -731,7 +731,7 @@ it("says the working line at a thread's foot as its row starts and ends a turn, 
 });
 
 it("draws a thread's question as one line of 내 차례 that opens the thread at its card, and answers it by a choice", async () => {
-  const { q, serve, click, calls, answer, unmount } = await connect();
+  const { q, store, serve, click, calls, answer, unmount } = await connect();
   try {
     await serve(BOTS);
     expect(q("[data-phone-bot-ask]")!.textContent).toContain("Make a new signing key?");
@@ -742,10 +742,10 @@ it("draws a thread's question as one line of 내 차례 that opens the thread at
     await click("[data-phone-bot-ask] button");
     expect(q("[data-phone-bot-thread]")!.getAttribute("data-phone-bot-thread")).toBe("12");
     expect(calls().at(-1)!.call).toEqual({ read: { thread: 12 } });
-    const placed = scrollPlaces();
+    // It opens at the card and not where the thread was last read; the press is spent once the page stands.
+    expect(store.usePhone.getState().talkSeek).toMatchObject({ thread: 12, item: 40 });
     await answer({ ok: true, value: page() });
-    // It opens at its newest line, where the waiting card stands, as the desktop's thread does (useConversationFoot).
-    expect(placed.at(-1)).toBe(900);
+    expect(store.usePhone.getState().talkSeek).toBeNull();
     // The desktop's thread at the phone's size: its head names the thread, and the card is the desktop's, headed by the asking bot.
     expect(q("[data-phone-thread-title]")!.textContent).toBe("#12 Check the 1.3.1 signing");
     expect(q("[data-desk-ask-card=waiting]")!.getAttribute("aria-label")).toBe("Bot deploy asks you");
@@ -1025,7 +1025,7 @@ it("opens the line a tapped notice rang for: a thread at its card, a mission's p
     await act(async () => connection.openNoticed({ device_id: "hide:bot", pane_id: "desk:12:40" }));
     expect(store.usePhone.getState()).toMatchObject({ tab: "agents", botNoticed: "desk:12:40" });
     await serve(BOTS);
-    expect(store.usePhone.getState()).toMatchObject({ tab: "agents", botOpen: "deploy", threadOpen: 12, botNoticed: null });
+    expect(store.usePhone.getState()).toMatchObject({ tab: "agents", botOpen: "deploy", threadOpen: 12, botNoticed: null, talkSeek: { thread: 12, item: 40 } });
     expect(q("[data-phone-bot-thread]")!.getAttribute("data-phone-bot-thread")).toBe("12");
     // A question answered since still opens its thread, by the number in its id.
     await serve({ ...BOTS, asks: [] } as ServerFrame);
@@ -2664,6 +2664,27 @@ const CHECKS: NonNullable<PhoneBot["checks"]> = [
   { id: "desk:12:40", thread: 12, title: "Check the 1.3.1 signing", since_unix_ms: NOW - 30_000, folds: true, what: { kind: "question", question: "Make a new signing key?", choices: ["Yes, a new one", "Keep the old one"], item: 40, writes: true } },
   { id: "desk:14:9", thread: 14, title: "Nightly run", since_unix_ms: NOW - 20_000, folds: true, what: { kind: "stopped" } },
 ];
+
+// A thread comes back where it was read, so whatever opens it for a question says which message the question stands on.
+it.each([
+  ["a question", { kind: "question", question: "Make a new signing key?", choices: ["Yes"], item: 40, writes: true }, { thread: 12, item: 40 }],
+  ["a run that stopped", { kind: "stopped" }, null],
+] as const)("opens the thread of %s from over the bot's box at what it asks", async (_, what, seek) => {
+  const { store, q, serve, click, unmount } = await connect();
+  try {
+    await serve({ ...BOTS, bots: [bot("deploy", { conversation: null, checks: [{ ...CHECKS[0]!, what } as (typeof CHECKS)[number]] })], asks: [] } as ServerFrame);
+    await click('[data-phone-tab="agents"]');
+    await click('[data-phone-bot="deploy"] button');
+    await click("[data-tray-unfold]");
+    await click("[data-desk-check-open]");
+    expect(q("[data-phone-bot-thread]")?.getAttribute("data-phone-bot-thread")).toBe("12");
+    const at = store.usePhone.getState().talkSeek;
+    if (seek === null) expect(at).toBeNull();
+    else expect(at).toMatchObject(seek);
+  } finally {
+    await unmount();
+  }
+});
 
 it("offers another agent for a thread its agent's limit stopped, and draws the limit in the thread", async () => {
   const { q, serve, click, unmount } = await connect();
