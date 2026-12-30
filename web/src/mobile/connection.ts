@@ -68,7 +68,7 @@ import { bindBoxes, leaveWords, restoreWords } from "./keptBoxes";
 import { bindComputerVoice, computerVoiceConnected, computerVoiceLost, onVoiceFrame } from "./computerVoice";
 import { bindUploads, dropFiles, dropFilesOf, filesTaken, forgetUploads, messageParts, onAttachAck, hasFiles, replyFiles, REPLY_BAR, reuploadFiles, sendFiles, sentFilesTaken, START_BOX, uploadsConnected, uploadsLost } from "./uploads";
 import { followBars, giveBack, openBar } from "./giveBack";
-import { answered, keepForLater, nextToGo, notKept, resume, sendAsked, sentFull, takeBack, type Way } from "./later";
+import { answered, filesAnswered, keepForLater, nextToGo, notKept, resume, sendAsked, sentFull, takeBack, type Way } from "./later";
 import { agentPlace, changed, isCommand, newSentId, pressedAt, sentBox, sessionPlace, sessionShown, taken, withSent, type SentMessage } from "./sentWords";
 import { DemoSocket, demoRequested } from "./demoSocket";
 import { translate } from "../i18n/translator";
@@ -450,6 +450,10 @@ function connect(): void {
     }
     if (frame.type === "attach_ack") {
       onAttachAck(frame);
+      if (frame.done || frame.failed) {
+        filesAnswered(agentWay);
+        filesAnswered(botWay);
+      }
       return;
     }
     if (frame.type === "human_turn_result") {
@@ -1416,7 +1420,10 @@ function willWait(key: AgentKey, said: readonly SentMessage[]): boolean {
  */
 function waitsForRoom({ follows, to, id, place }: SentMessage): boolean {
   if (!follows || to.kind !== "agent") return false;
-  const { queues, detail, sent } = usePhone.getState();
+  const { queues, detail, sent, groups, folded } = usePhone.getState();
+  // What the agent asks is answered first: files are no answer.
+  const demand = agentOf(groups, to.key, folded)?.demand;
+  if (demand === "question" || demand === "approval") return true;
   if (!queues) return false;
   const before = sent.slice(0, sent.findIndex((one) => one.id === id));
   if (!sameKey(detail?.key ?? null, to.key)) return willWait(to.key, before);
@@ -1440,6 +1447,10 @@ const agentWay: Way = {
   },
   // The computer reads its record for that. One that names no memory is asked nothing.
   stands: () => (usePhone.getState().inputs === null ? false : null),
+  follows: ({ to, follows }) => {
+    const { groups, folded } = usePhone.getState();
+    return to.kind === "agent" && !!follows?.session && agentOf(groups, to.key, folded)?.session === follows.session;
+  },
   line: (message) => {
     const { sent } = usePhone.getState();
     return message.to.kind === "agent" && willWait(message.to.key, sent.slice(0, sent.findIndex((one) => one.id === message.id)));
@@ -1482,7 +1493,7 @@ export function sendMessage(written: string): boolean {
     const id = newSentId();
     const { sent } = usePhone.getState();
     const now: Pick<SentMessage, "state" | "line" | "wrote"> = state.connected ? { state: "waiting", line: willWait(key, sent), wrote: state.inputs } : { state: "later", line: false };
-    const message: SentMessage = { ...now, id, requestId, place, stood: typeof detail.said === "string" && detail.asks !== undefined ? { said: detail.said, asks: detail.asks } : null, shown: false, text, files: sendFiles(REPLY_BAR, sentBox(id), ids), ...(follows ? { follows: true as const } : {}), at: pressedAt(), after: sessionPlace(detail, agent?.changed_at_unix_ms ?? null), to: { kind: "agent", key, draft } };
+    const message: SentMessage = { ...now, id, requestId, place, stood: typeof detail.said === "string" && detail.asks !== undefined ? { said: detail.said, asks: detail.asks } : null, shown: false, text, files: sendFiles(REPLY_BAR, sentBox(id), ids), ...(follows ? { follows: { session: agent?.session ?? null } } : {}), at: pressedAt(), after: sessionPlace(detail, agent?.changed_at_unix_ms ?? null), to: { kind: "agent", key, draft } };
     patch({ sent: withSent(sent, message), inputError: null });
     return id;
   };

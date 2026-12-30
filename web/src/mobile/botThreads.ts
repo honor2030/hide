@@ -325,7 +325,7 @@ export function sendBot(box: BotBox, written: string, draft?: BotDraft, agent: D
     const { sent } = usePhone.getState();
     const now: Pick<SentMessage, "state" | "line" | "wrote"> = state.connected ? { state: "waiting", line: willWait(box, sent), wrote: state.inputs } : { state: "later", line: false };
     const message: SentMessage = {
-      ...now, id, requestId: request, place, stood: stood(box, draft), shown: false, text, files: spoken ? [] : sendFiles(place, sentBox(id), ids), at: pressedAt(), ...(spoken ? { spoken: true as const } : {}), ...(follows ? { follows: true as const } : {}),
+      ...now, id, requestId: request, place, stood: stood(box, draft), shown: false, text, files: spoken ? [] : sendFiles(place, sentBox(id), ids), at: pressedAt(), ...(spoken ? { spoken: true as const } : {}), ...(follows ? { follows: { session: null } } : {}),
       after: botPlace(page, row?.last_at_unix_ms ?? null), to: { kind: "bot", box, draft, agent, begins: thread === undefined, elsewhere: !spoken && answeredThread(draft?.quote) !== null },
     };
     patch({ sent: withSent(sent, message) });
@@ -414,6 +414,7 @@ export const botWay: Way = {
     return now !== undefined;
   },
   stands: (message) => { const now = standsNow(message); return !!now && now.said === message.stood?.said && now.asks === message.stood.asks; },
+  follows: (message) => standsNow(message) != null,
   // The core keeps each message's key with it, through a restart too; one that changed the agent is a call of its own, and a computer that names no memory may be from before replies had keys.
   knows: ({ wrote, to }) => to.kind === "bot" && typeof wrote === "string" && usePhone.getState().inputs !== null && to.agent === null,
   ask: ({ id, requestId: key, text, to }) => {

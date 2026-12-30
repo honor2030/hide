@@ -12,7 +12,7 @@ import { agentOf, patch, usePhone, type PhoneState } from "./store";
 import { changed, SENT_MAX, SENT_MAX_ALL, sentBox, type SentMessage } from "./sentWords";
 import { sameKey } from "./protocol";
 import { giveBack } from "./giveBack";
-import { hasFiles, sentFilesTaken } from "./uploads";
+import { filesFailed, filesOnTheirWay, hasFiles, sentFilesTaken } from "./uploads";
 
 type Kind = SentMessage["to"]["kind"];
 export type Way = {
@@ -25,6 +25,8 @@ export type Way = {
   ask: (message: SentMessage) => boolean;
   /** Whether the conversation stands where the message says; null for one that is asked with `ask`. */
   stands: (message: SentMessage) => boolean | null;
+  /** Whether what follows a message with more files (`SentMessage.follows`) still goes where that one went. */
+  follows: (message: SentMessage) => boolean;
   /** Whether the message will wait in the computer's line. */
   line: (message: SentMessage) => boolean;
   /** Puts messages back in their box with why. */
@@ -45,6 +47,9 @@ const WRITE_MS = 1_000;
 
 /** Whether the files a message was sent with are still on this page: they are never written to the phone. */
 const holdsFiles = ({ id }: SentMessage): boolean => hasFiles(sentBox(id));
+
+/** Whether the files of `message` can still go: this page holds them, and none failed to go up. */
+const filesGo = (message: SentMessage): boolean => message.files.length === 0 || (holdsFiles(message) && !filesFailed(sentBox(message.id)));
 
 /** Whether `message`'s conversation can still be opened. One is gone only as the computer says it whole: its list heard on this connection with none left out, and the device it is on connected. */
 function reachable({ to, gone }: SentMessage, state: PhoneState): boolean {
@@ -87,7 +92,8 @@ export function keepForLater(kind: Kind): void {
 
 /** The message of `kind` that goes next: it waits its turn, and none said before it in its conversation still waits for the link or for room (`held`). */
 export function nextToGo(sent: readonly SentMessage[], kind: Kind, held: (message: SentMessage) => boolean = () => false): SentMessage | undefined {
-  const stays = (one: SentMessage) => holding.has(one.id) || (one.state === "waiting" && held(one));
+  // After a lost link its files go up again first, or the computer is asked whether it still has them.
+  const stays = (one: SentMessage) => holding.has(one.id) || (one.state === "waiting" && (held(one) || filesOnTheirWay(sentBox(one.id))));
   return sent.find((one, at) => one.to.kind === kind && one.state === "waiting" && !stays(one) && !sent.slice(0, at).some((before) => before.place === one.place && (before.state === "later" || stays(before))));
 }
 
@@ -118,7 +124,7 @@ function settlePlace(place: string, way: Way): void {
   let go = 0;
   for (; go < left.length; go += 1) {
     const one = left[go]!;
-    const stands = one.files.length > 0 || one.stood === null ? false : (verdicts.get(about(one)) ?? way.stands(one));
+    const stands = !filesGo(one) ? false : one.follows ? way.follows(one) : one.stood === null ? false : (verdicts.get(about(one)) ?? way.stands(one));
     if (stands === null) return ask(one, way);
     if (!stands) break;
   }
@@ -169,6 +175,16 @@ export function answered(id: number, has: "taken" | "never" | "unknown", way: Wa
     letAsk(message.place, left.slice(left.findIndex((one) => one.id === id)), "uncertain", way);
   }
   resume(way);
+}
+
+/** The computer took a file or refused it: what waited for its files goes, and a message one of whose files did not go up comes back with those said after it. */
+export function filesAnswered(way: Way): void {
+  const failed = usePhone.getState().sent.find((one) => one.to.kind === way.kind && one.state === "waiting" && filesFailed(sentBox(one.id)));
+  if (failed) {
+    const back = new Set(usePhone.getState().sent.filter((one) => one.place === failed.place && one.state === "waiting" && one.id >= failed.id).map((one) => one.id));
+    way.back(failed.place, "attachment_failed", (one) => back.has(one.id));
+  }
+  way.send();
 }
 
 /** `되돌리기` on message `id`: its words go back to the field, saying so where its files are gone. */
