@@ -120,7 +120,7 @@ export function FileNoticeLine({ notice }: { notice: FileNotice | null }) {
         : notice.kind === "photo_failed"
           ? t("mobile.attach.photoFailed", { name: notice.name })
         : notice.kind === "too_many"
-          ? t("mobile.attach.tooMany", { left: notice.left })
+          ? t("mobile.attach.tooMany", { limit: notice.limit, left: notice.left })
         : t(`mobile.attach.${notice.kind === "too_much" ? "tooMuch" : notice.kind === "daily_limit" ? "dailyLimit" : "failed"}`);
   return (
     <p className={cn("pb-xs break-keep text-body", notice.kind === "daily_limit" || notice.kind === "failed" ? "text-destructive" : "text-muted-foreground")} role="status" data-phone-attach-notice={notice.kind}>

@@ -21,8 +21,7 @@ export const FILE_BYTES = 10 * 1024 * 1024;
 export const CHUNK = 12_000;
 /** Upload frames out that the computer has not answered, of every kind and file (hided `uploads::WINDOW`). */
 export const WINDOW = 4;
-/** Files one reply attaches, and their bytes together: the attachment store's batch caps (hided `attachments::MAX_FILES`, `MAX_BATCH_BYTES`). */
-export const MAX_FILES = 8;
+/** The bytes of one message's files together, the attachment store's batch cap (hided `attachments::MAX_BATCH_BYTES`); how many it takes is the computer's to say (`maxFiles`). */
 export const BATCH_BYTES = 40 * 1024 * 1024;
 /**
  * The bytes every box together holds on the phone until they are sent, a photo's once made smaller: two full messages' worth. Counted
@@ -56,7 +55,7 @@ export type DrawnFile = Omit<ComposerFile, "box">;
 /** The one line under the files: what was left out, or why an upload stopped. */
 export type FileNotice =
   | { kind: "too_large"; name: string; size: number }
-  | { kind: "too_many"; /** The files of the pick that were left out. */ left: number }
+  | { kind: "too_many"; /** The files its one message carries. */ limit: number; /** The files of the pick that were left out. */ left: number }
   | { kind: "too_much" }
   | { kind: "unreadable"; name: string }
   | { kind: "photo_failed"; name: string }
@@ -133,13 +132,13 @@ function say(box: string, notice: FileNotice | null): void {
 
 /** `count` files of one pick found `box` full; a pick that all went in takes the last one's count away. */
 export function leftOut(box: string, count: number): void {
-  if (count > 0) say(box, { kind: "too_many", left: count });
+  if (count > 0) say(box, { kind: "too_many", limit: usePhone.getState().maxFiles, left: count });
   else if (usePhone.getState().fileNotices[box]?.kind === "too_many") say(box, null);
 }
 
 /** A slot in `box` for a file being read or made smaller; null when its message already attaches as many as it can. */
 export function reserveFile(box: string, name: string, kind: ComposerFile["kind"]): string | null {
-  if (filesIn(box).length >= MAX_FILES) {
+  if (filesIn(box).length >= usePhone.getState().maxFiles) {
     leftOut(box, 1);
     return null;
   }

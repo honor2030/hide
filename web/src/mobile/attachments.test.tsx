@@ -140,6 +140,27 @@ it("sends the words and the files as one input once every file is in, and draws 
   }
 });
 
+/** Picks `count` made-up files on the reply bar and answers each one's upload; their stages in the order picked. */
+async function uploadAll({ serve, of, uploads }: Pick<Awaited<ReturnType<typeof openDetail>>, "serve" | "of" | "uploads">, count: number): Promise<string[]> {
+  await act(async () => {
+    for (let index = 0; index < count; index += 1) uploads.addFile(uploads.reserveFile(uploads.REPLY_BAR, `${index}.txt`, "file")!, { name: `${index}.txt`, bytes: new Uint8Array([index]), kind: "file", thumb: null });
+  });
+  for (let index = 0; index < count; index += 1) await serve({ type: "attach_ack", stage: (of("attach_begin")[index] as { stage: string }).stage, done: true });
+  return (of("attach_begin") as { stage: string; name: string }[]).map((begin) => begin.stage);
+}
+
+it("sends twenty files as one reply to a computer that takes them", async () => {
+  const page = await openDetail({ attachments: true, max_files: 64 });
+  try {
+    const stages = await uploadAll(page, 20);
+    await page.type("순서대로 봐 줘");
+    await page.submit();
+    expect(page.of("input")).toEqual([expect.objectContaining({ text: "순서대로 봐 줘", stages })]);
+  } finally {
+    await page.unmount();
+  }
+});
+
 it("offers the same + on a page the agent opened, sending a photo and a log with the page's name in front (Doop 11)", async () => {
   const { container, serve, type, submit, of, uploads, unmount } = await openDetail({ attachments: true });
   try {
