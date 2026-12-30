@@ -1107,3 +1107,26 @@ fn a_read_list_is_held_and_a_second_ask_starts_no_child() {
     );
     unsafe { std::env::remove_var("FAKE_ENV_FILE") };
 }
+
+/// The CLI lists every file under its working directory at a model turn,
+/// so a turn of a default configuration runs where there is none.
+#[test]
+fn a_turn_of_the_default_configuration_runs_in_an_empty_folder() {
+    let _guard = crate::FAKE_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let seen_file = dir.path().join("cwd.json");
+    unsafe {
+        std::env::set_var("FAKE_CWD_FILE", &seen_file);
+    }
+    let backend = ClaudeCliBackend::new(ClaudeConfig {
+        binary: fixture(),
+        ..ClaudeConfig::default()
+    });
+    let result = backend.execute(&request(Duration::from_secs(30)), &CancelToken::new());
+    unsafe {
+        std::env::remove_var("FAKE_CWD_FILE");
+    }
+    result.unwrap();
+    let seen: Value = serde_json::from_slice(&std::fs::read(&seen_file).unwrap()).unwrap();
+    assert_eq!(seen["names"], json!([]), "{seen}");
+}

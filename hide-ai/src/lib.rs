@@ -9,6 +9,7 @@ mod antigravity;
 mod claude;
 mod codex;
 mod codex_home;
+mod empty_folder;
 mod grok;
 mod item;
 mod log;
