@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::empty_folder;
 use crate::program::{ItemRun, Program};
 use crate::runner::{self, Environment, Run, Spec};
 use crate::text_cli::{json_from_text, system_with_schema};
@@ -126,7 +127,8 @@ pub struct ClaudeConfig {
     pub model: String,
     /// Working directory for the child. A neutral directory keeps a project's
     /// own CLAUDE.md out of the prompt; `--setting-sources ''` does not stop
-    /// CLAUDE.md discovery, the directory does.
+    /// CLAUDE.md discovery, the directory does. The default is an empty one
+    /// (`empty_folder`), since the CLI lists every file under it.
     pub cwd: PathBuf,
     /// The `PATH` the CLI is looked for on and run with. `None` is this
     /// account's search (`hide_platform::programs`); a caller that has to
@@ -144,7 +146,7 @@ impl Default for ClaudeConfig {
         Self {
             binary: PathBuf::from("claude"),
             model: DEFAULT_MODEL.to_owned(),
-            cwd: std::env::temp_dir(),
+            cwd: empty_folder::path(),
             search_path: None,
             run: ItemRun::default(),
         }
@@ -280,7 +282,7 @@ impl ClaudeCliBackend {
             &Spec {
                 binary: &binary,
                 args: &Self::usage_arguments(),
-                cwd: &self.config.cwd,
+                cwd: &empty_folder::ready(&self.config.cwd),
                 stdin: None,
                 environment: Environment::Login,
                 set: &variables,
@@ -371,7 +373,7 @@ impl ClaudeCliBackend {
             &Spec {
                 binary,
                 args: &Self::models_arguments(),
-                cwd: &self.config.cwd,
+                cwd: &empty_folder::ready(&self.config.cwd),
                 stdin: Some(Self::MODELS_REQUESTS),
                 environment: Environment::Inherit,
                 set: &self.config.run.set(),
@@ -589,7 +591,7 @@ impl AiBackend for ClaudeCliBackend {
             &Spec {
                 binary: &binary,
                 args: &Self::auth_arguments(),
-                cwd: &self.config.cwd,
+                cwd: &empty_folder::ready(&self.config.cwd),
                 stdin: None,
                 environment: Environment::Inherit,
                 set: &self.config.run.set(),
@@ -678,7 +680,7 @@ impl AiBackend for ClaudeCliBackend {
                     &system,
                     schema,
                 ),
-                cwd: &self.config.cwd,
+                cwd: &empty_folder::ready(&self.config.cwd),
                 stdin: Some(&request.input),
                 environment: Environment::Inherit,
                 set: &variables,

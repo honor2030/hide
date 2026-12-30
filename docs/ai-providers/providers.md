@@ -1,6 +1,6 @@
 # Providers and the text-mode CLIs
 
-- Code: `hide-ai/src/registry.rs`, `hide-ai/src/program.rs`, `hide-ai/src/runner.rs`, `hide-ai/src/claude.rs`, `hide-ai/src/codex_home.rs`, `hide-ai/src/omp.rs`, `hide-ai/src/antigravity.rs`, `hide-ai/src/text_cli.rs`, `hide-ai/tests/it/text_clis.rs`
+- Code: `hide-ai/src/registry.rs`, `hide-ai/src/program.rs`, `hide-ai/src/runner.rs`, `hide-ai/src/claude.rs`, `hide-ai/src/codex_home.rs`, `hide-ai/src/empty_folder.rs`, `hide-ai/src/omp.rs`, `hide-ai/src/antigravity.rs`, `hide-ai/src/text_cli.rs`, `hide-ai/tests/it/text_clis.rs`
 - Index: [AI_PROVIDERS.md](../AI_PROVIDERS.md)
 
 ## Providers
@@ -72,6 +72,8 @@ A request reports progress once a second while it runs, and a cancel in the core
   Print mode is Claude Code's only official structured-output surface; there is no `app-server` equivalent in `claude --help`.
   It was excluded by decision until 2026-09-10, when that exclusion was withdrawn; terminal scraping and token reuse remain excluded, and the background AI boundary reads no credential file.
   The default model is `sonnet`.
+  The child runs in an empty private folder, `hide-ai-empty` under the temporary directory (`hide-ai/src/empty_folder.rs`): at a model turn the CLI lists every file under its working directory (`rg --files --hidden`), its tools off or not.
+  Measured 2026-12-30 on claude 2.1.358 with a one-word prompt, twice each: started in a temporary directory with 55,000 entries at its top the child used 6.8 s of CPU over 3.5 to 3.9 s, and in an empty folder 0.9 s over 2.2 s.
   Availability is read from `claude auth status --json`: `loggedIn` decides `Ready` against `NeedsLogin`, a binary that is not on `PATH` is `NotInstalled`, and a probe that answers nothing readable is `Unavailable` rather than either guess.
   In `Schema` mode the answer is the result frame's `structured_output`, the field the CLI validated against the feature's `--json-schema`, and the `result` string is never parsed.
   In `PlainJson` mode (see below) the `result` text is parsed, which print mode prints as the object inside a fenced code block or plain, and the router's check against the feature's schema is what stands in for the CLI's.
