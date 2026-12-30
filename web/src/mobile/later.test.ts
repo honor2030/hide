@@ -45,12 +45,12 @@ class Computer {
     return { type: "hello", mac_name: "맥북", phone_id: "p", name: "Phone", vapid_public_key: "k", notifications: "on", answer: true, queue: true, attachments: true, sent_files: true, bot_talk: true, ...(this.names ? { inputs: `run-${this.run}` } : {}) };
   }
   lists(): Frame[] {
-    const row = { kind: "agent", device_id: "local", pane_id: "w1:p1", root_pane_id: "w1:p1", group: "seen", mark: "quiet", wait: null, descendants_working: 0, agent_kind: "claude", title: "결제", place: null, device_label: null, changed_at_unix_ms: 1_000, session: this.session, line: null, status_code: "idle", demand: "none", emphasized: false, holds_notification: false };
+    const row = { kind: "agent", device_id: "local", pane_id: "w1:p1", root_pane_id: "w1:p1", group: "seen", mark: "quiet", wait: null, descendants_working: 0, agent_kind: "claude", title: "결제", place: null, device_label: null, changed_at_unix_ms: 1_000, session: this.session, line: null, status_code: "idle", demand: this.agent.asks ? "question" : "none", emphasized: false, holds_notification: false };
     const rows = [...(this.listed ? [row] : []), ...this.others.map((key) => ({ ...row, ...key, root_pane_id: key.pane_id }))];
     return [{ type: "agents", groups: [{ group: "seen", count: rows.length, rows }], devices: [{ device_id: "local", label: null, local: true, connected: true, needs_you: 0, working: 0 }, { device_id: "mini", label: "mini", connected: this.device, needs_you: 0, working: 0 }], interface_language: "ko", color_theme: null }, { type: "bots", agents: [], bots: [{ id: "hide", name: "Hide", conversation: { number: 90, rev: this.rev(), row: this.row() } }], rows: [], omitted: 0, asks: [], resting: false }];
   }
   rev() { return this.bot.said * 100 + this.bot.cards.length; }
-  row() { return { number: 90, bot: "hide", rev: this.rev(), at_unix_ms: 1, last_at_unix_ms: 500, state: "idle", replies: 1, stand: `${this.bot.said}/${this.bot.cards}` }; }
+  row() { return { number: 90, bot: "hide", rev: this.rev(), at_unix_ms: 1, last_at_unix_ms: 500, state: this.bot.cards ? "asking" : "idle", replies: 1, stand: `${this.bot.said}/${this.bot.cards}` }; }
   asksFrame(): Frame { return { type: "ask", device_id: "local", pane_id: "w1:p1", ask: null, asks: this.agent.asks }; }
   talk(): Frame {
     return { type: "conversation", stand: `${this.session}:${this.agent.said}`, device_id: "local", pane_id: "w1:p1", state: "ok", mode: "reset", session: this.session, messages: [{ id: 1, who: "agent", text: "간단한 쪽으로 할까요?", truncated: false, at_ms: 1_000 }], before: null, running: null };
@@ -354,6 +354,37 @@ describe.each(["session", "bot"] as const)("words said to a %s", (kind) => {
     expect([talk.field(page), drawn(page), page.state().files]).toEqual(["", [], []]);
   });
 
+  /** What the computer took is shown by its record, and its lists come again. */
+  const shown = async () => {
+    page.store.patch({ sent: page.state().sent.filter((one) => one.state !== "taken") });
+    Link.open!.say(...computer.lists());
+    talk.open(page);
+    await page.settle();
+  };
+
+  it("keep the rest of a long pick while something is asked, let the answer by, and send it after", async () => {
+    await opened();
+    await pick(12);
+    computer.cut = "after";
+    talk.say(page, "순서대로");
+    await page.settle();
+    talk.asks();
+    await page.link();
+    talk.open(page);
+    await page.settle();
+    await takeFiles();
+    await shown();
+    expect(computer.arrived).toEqual(["순서대로"]);
+    talk.say(page, "네, 그렇게 해요");
+    await page.settle();
+    expect(computer.arrived).toEqual(["순서대로", "네, 그렇게 해요"]);
+    computer.agent.asks = "";
+    computer.bot.cards = "";
+    await shown();
+    await shown();
+    expect([computer.arrived, computer.files, page.state().files]).toEqual([["순서대로", "네, 그렇게 해요", ""], [8, 0, 4], []]);
+  });
+
   it("say that the file is gone when the page went with it, and let nothing said behind such a message go alone", async () => {
     await opened();
     computer.cut = "before";
@@ -566,6 +597,34 @@ it.each([
   TALKS.session.say(page, "하나");
   await page.link();
   expect([computer.arrived, drawn(page)]).toEqual([[], [["하나", "asks"]]]);
+});
+
+it("sends no file to another session that began in the pane while its files went up again", async () => {
+  page = await load();
+  await page.link();
+  page.connection.openDetail(KEY);
+  await page.settle();
+  const uploads = await import("./uploads");
+  for (let at = 0; at < 12; at += 1) {
+    uploads.addFile(uploads.reserveFile("reply", `${at}.txt`, "file")!, { name: `${at}.txt`, bytes: new Uint8Array(3), kind: "file", thumb: null });
+    const { stage } = Link.open!.sent.findLast((one) => one.type === "attach_begin") as { stage: string };
+    Link.open!.say({ type: "attach_ack", stage, done: true });
+  }
+  computer.cut = "after";
+  TALKS.session.say(page, "순서대로");
+  await page.settle();
+  await page.link();
+  expect(page.state().sent.some((one) => one.follows && one.state === "waiting")).toBe(true);
+  computer.session = "s2";
+  Link.open!.say(...computer.lists());
+  for (let at = 0; at < Link.open!.sent.length; at += 1) {
+    const { type, stage } = Link.open!.sent[at] as { type: string; stage: string };
+    if (type === "attach_begin") Link.open!.say({ type: "attach_ack", stage, done: true });
+  }
+  page.store.patch({ sent: page.state().sent.filter((one) => one.state !== "taken") });
+  Link.open!.say(...computer.lists());
+  await page.settle();
+  expect([computer.arrived, page.state().sent, page.state().files.map((file) => [file.box, file.state])]).toEqual([["순서대로"], [], Array.from({ length: 4 }, () => ["reply", "ready"])]);
 });
 
 it("counts no words to a pane the computer says is gone among the most that wait, and loses none to a list without their pane or a device that is away until seven days passed", async () => {

@@ -47,7 +47,8 @@ The operator's own words do not move it, wherever they were said.
 What stood on the screen counts, not what the list knew: the computer names where the conversation stands with the words and the card it sends, and the phone keeps the name that came with what it drew; under a kept copy that no longer draws a question that waited, or a conversation read back from its end (a found message, a long one scrolled up until its newest left the page), it keeps none.
 All that waits in one conversation is judged at once, before any of it goes; where one may not go, neither do those said after it.
 Words that open a new thread have no question before them and go, and an answer to another thread's question goes while that question waits.
-The files past one message ([Files in a reply](#files-in-a-reply)) go on to the session, or the bot's conversation, the message before them went to, though its agent has said more since; while it asks something they wait for the answer.
+The files past one message ([Files in a reply](#files-in-a-reply)) go on to the session, or the bot's conversation, the message before them went to, though its agent has said more since; while it asks something they wait for the answer, and words said meanwhile go before them.
+Where the pane runs another session by the time they are on the computer, they come back to the field.
 A message with files goes once every one of them is on the computer again.
 
 Else, or where it cannot be told (a computer from before it named that, a conversation that had not been read), the bubble loses its ring and carries `보내기` and `되돌리기` (`SentChoiceRow` in `web/src/components/conversation/sending-ring.tsx`): the first sends the words now, off while there is no link, and the second puts them back in the field before what was written since, where they are as any words not sent yet.

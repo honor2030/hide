@@ -24,7 +24,7 @@ import { settledPrefix, settleIfCurrent, settleThread, waits as waitsForAnswer }
 import { newerRow } from "./botDesk";
 import { giveBack } from "./giveBack";
 import { heldRow, joinedDraft, patch, setBotDraft, startSent, threadLeft, usePhone, type BotDraft, type BotPage, type BotRoomOlder } from "./store";
-import { answered, keepForLater, nextToGo, resume, sendAsked, sentFull, takeBack as takeBackAsked, type Way } from "./later";
+import { answered, inTurn, keepForLater, nextToGo, resume, sendAsked, sentFull, takeBack as takeBackAsked, type Way } from "./later";
 import { botPlace, botShown, changed, isUnsure, newSentId, pressedAt, sentBox, taken, withSent, type SentMessage } from "./sentWords";
 import { dropFilesOf, filesTaken, messageParts, moveFiles, replyFiles, reuploadFiles, sendFiles, sentFilesTaken } from "./uploads";
 
@@ -325,7 +325,7 @@ export function sendBot(box: BotBox, written: string, draft?: BotDraft, agent: D
     const { sent } = usePhone.getState();
     const now: Pick<SentMessage, "state" | "line" | "wrote"> = state.connected ? { state: "waiting", line: willWait(box, sent), wrote: state.inputs } : { state: "later", line: false };
     const message: SentMessage = {
-      ...now, id, requestId: request, place, stood: stood(box, draft), shown: false, text, files: spoken ? [] : sendFiles(place, sentBox(id), ids), at: pressedAt(), ...(spoken ? { spoken: true as const } : {}), ...(follows ? { follows: { session: null } } : {}),
+      ...now, id, requestId: request, place, stood: stood(box, draft), shown: false, text, files: spoken ? [] : sendFiles(place, sentBox(id), ids), at: pressedAt(), ...(spoken ? { spoken: true as const } : {}), ...(follows ? { follows: true as const } : {}),
       after: botPlace(page, row?.last_at_unix_ms ?? null), to: { kind: "bot", box, draft, agent, begins: thread === undefined, elsewhere: !spoken && answeredThread(draft?.quote) !== null },
     };
     patch({ sent: withSent(sent, message) });
@@ -349,6 +349,13 @@ function conversationOf(box: BotBox): { thread: number | undefined; row: PhoneTh
   const thread = box.kind === "reply" ? box.thread : talk?.number;
   const page = thread === undefined ? null : (heldPage(thread)?.page ?? null);
   return { thread, page, row: newerRow(talk?.row ?? (thread === undefined ? null : heldRow(state, thread)), page?.page?.row) };
+}
+
+/** Whether `message` waits until what its bot asks is answered: it follows another with more files, which are no answer. */
+function waitsForReply({ follows, to }: SentMessage): boolean {
+  if (!follows || to.kind !== "bot") return false;
+  const { row, page } = conversationOf(to.box);
+  return row?.state === "asking" || (page !== null && pageItems(page).some(waitsForAnswer));
 }
 
 /** Whether `message` waits on this phone until the bot's line is empty: it follows another with more files, and the line holds only so many messages. */
@@ -442,13 +449,13 @@ export const takeKeptFromBot = (id: number): void => takeBackAsked(id, botWay);
 /** Sends the oldest message that waits to a bot, once no other send of this phone is on its way. `pressed` is the one pressed just now. */
 function sendNextToBot(pressed: number | null = null): void {
   const { botSending, sent } = usePhone.getState();
-  const next = nextToGo(sent, "bot", waitsForRoom);
+  const next = nextToGo(sent, "bot", waitsForRoom, waitsForReply);
   if (botSending || next?.to.kind !== "bot") {
     if (pressed !== null) tapFelt();
     return;
   }
   const { box, draft, agent } = next.to;
-  patch({ sent: changed(sent, next.id, { state: "going" }) });
+  patch({ sent: changed(inTurn(sent, next), next.id, { state: "going" }) });
   if (press(box, next.place, sentBox(next.id), next.text, { draft, agent, spoken: next.spoken === true, sent: next.id, tap: next.id === pressed })) return;
   const code = usePhone.getState().botRefusal?.code ?? "failed";
   if (code !== "offline") return sendEnded(next.id, next.place, code);

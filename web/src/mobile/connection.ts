@@ -68,7 +68,7 @@ import { bindBoxes, leaveWords, restoreWords } from "./keptBoxes";
 import { bindComputerVoice, computerVoiceConnected, computerVoiceLost, onVoiceFrame } from "./computerVoice";
 import { bindUploads, dropFiles, dropFilesOf, filesTaken, forgetUploads, messageParts, onAttachAck, hasFiles, replyFiles, REPLY_BAR, reuploadFiles, sendFiles, sentFilesTaken, START_BOX, uploadsConnected, uploadsLost } from "./uploads";
 import { followBars, giveBack, openBar } from "./giveBack";
-import { answered, filesAnswered, keepForLater, nextToGo, notKept, resume, sendAsked, sentFull, takeBack, type Way } from "./later";
+import { answered, filesAnswered, inTurn, keepForLater, nextToGo, notKept, resume, sendAsked, sentFull, takeBack, type Way } from "./later";
 import { agentPlace, changed, isCommand, newSentId, pressedAt, sentBox, sessionPlace, sessionShown, taken, withSent, type SentMessage } from "./sentWords";
 import { DemoSocket, demoRequested } from "./demoSocket";
 import { translate } from "../i18n/translator";
@@ -1413,6 +1413,14 @@ function willWait(key: AgentKey, said: readonly SentMessage[]): boolean {
   return queues && ((agent !== null && agentWorking(agent)) || (queue?.state === "waiting" && queue.lines.length > 0) || said.some((one) => one.place === agentPlace(key) && one.state !== "asks" && !one.shown && !(one.state === "taken" && isCommand(one))));
 }
 
+/** Whether `message` waits until what its agent asks is answered: it follows another with more files, which are no answer. */
+function waitsForAnswer({ follows, to }: SentMessage): boolean {
+  if (!follows || to.kind !== "agent") return false;
+  const { groups, folded } = usePhone.getState();
+  const demand = agentOf(groups, to.key, folded)?.demand;
+  return demand === "question" || demand === "approval";
+}
+
 /**
  * Whether `message` waits on this phone for room in its pane's line: it follows another with more files, and files wait there already.
  * The line takes one message's files in all, and a computer that refuses some has let go of them, so they would go up again. Where the
@@ -1420,10 +1428,7 @@ function willWait(key: AgentKey, said: readonly SentMessage[]): boolean {
  */
 function waitsForRoom({ follows, to, id, place }: SentMessage): boolean {
   if (!follows || to.kind !== "agent") return false;
-  const { queues, detail, sent, groups, folded } = usePhone.getState();
-  // What the agent asks is answered first: files are no answer.
-  const demand = agentOf(groups, to.key, folded)?.demand;
-  if (demand === "question" || demand === "approval") return true;
+  const { queues, detail, sent } = usePhone.getState();
   if (!queues) return false;
   const before = sent.slice(0, sent.findIndex((one) => one.id === id));
   if (!sameKey(detail?.key ?? null, to.key)) return willWait(to.key, before);
@@ -1447,9 +1452,9 @@ const agentWay: Way = {
   },
   // The computer reads its record for that. One that names no memory is asked nothing.
   stands: () => (usePhone.getState().inputs === null ? false : null),
-  follows: ({ to, follows }) => {
+  follows: ({ to, session }) => {
     const { groups, folded } = usePhone.getState();
-    return to.kind === "agent" && !!follows?.session && agentOf(groups, to.key, folded)?.session === follows.session;
+    return to.kind === "agent" && session !== undefined && agentOf(groups, to.key, folded)?.session === session;
   },
   line: (message) => {
     const { sent } = usePhone.getState();
@@ -1493,7 +1498,7 @@ export function sendMessage(written: string): boolean {
     const id = newSentId();
     const { sent } = usePhone.getState();
     const now: Pick<SentMessage, "state" | "line" | "wrote"> = state.connected ? { state: "waiting", line: willWait(key, sent), wrote: state.inputs } : { state: "later", line: false };
-    const message: SentMessage = { ...now, id, requestId, place, stood: typeof detail.said === "string" && detail.asks !== undefined ? { said: detail.said, asks: detail.asks } : null, shown: false, text, files: sendFiles(REPLY_BAR, sentBox(id), ids), ...(follows ? { follows: { session: agent?.session ?? null } } : {}), at: pressedAt(), after: sessionPlace(detail, agent?.changed_at_unix_ms ?? null), to: { kind: "agent", key, draft } };
+    const message: SentMessage = { ...now, id, requestId, place, stood: typeof detail.said === "string" && detail.asks !== undefined ? { said: detail.said, asks: detail.asks } : null, shown: false, text, files: sendFiles(REPLY_BAR, sentBox(id), ids), ...(follows ? { follows: true as const } : {}), ...(agent?.session ? { session: agent.session } : {}), at: pressedAt(), after: sessionPlace(detail, agent?.changed_at_unix_ms ?? null), to: { kind: "agent", key, draft } };
     patch({ sent: withSent(sent, message), inputError: null });
     return id;
   };
@@ -1512,7 +1517,7 @@ function refusalRead(key: AgentKey): void {
 /** Sends the oldest message that waits, once nothing else is on its way: the computer types one input at a time. `pressed` is the one pressed just now, which the phone answers with a tap. */
 function sendNext(pressed: number | null = null): void {
   const { pendingInput, sent } = usePhone.getState();
-  const next = nextToGo(sent, "agent", waitsForRoom);
+  const next = nextToGo(sent, "agent", waitsForRoom, waitsForAnswer);
   if (pendingInput || sent.some((one) => one.to.kind === "agent" && one.state === "going") || next?.to.kind !== "agent") {
     if (pressed !== null) tapFelt();
     return;
@@ -1520,10 +1525,15 @@ function sendNext(pressed: number | null = null): void {
   const { requestId } = next;
   const { key } = next.to;
   const files = replyFiles(sentBox(next.id));
+  const runs = agentOf(usePhone.getState().groups, key, usePhone.getState().folded)?.session;
   if (!files) {
     wordsBack(next.place, "attachment_lost");
     sendNext();
-  } else if (send(replyMessage(key, next.text, requestId, files.stages), next.id === pressed)) patch({ pendingInput: { requestId, kind: "message" }, sent: changed(sent, next.id, { state: "going" }) });
+  } else if (next.files.length > 0 && next.session !== undefined && runs !== undefined && runs !== next.session) {
+    // Another session runs in the pane by now: its files were not for that one.
+    wordsBack(next.place, null);
+    sendNext();
+  } else if (send(replyMessage(key, next.text, requestId, files.stages), next.id === pressed)) patch({ pendingInput: { requestId, kind: "message" }, sent: changed(inTurn(sent, next), next.id, { state: "going" }) });
   // Else the link is gone, and the message waits for it (`keepForLater`).
 }
 

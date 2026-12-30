@@ -90,11 +90,19 @@ export function keepForLater(kind: Kind): void {
   patch({ sent: usePhone.getState().sent.map((one) => (!mine(one) || one.state === "asks" ? one : { ...one, state: "later", wrote: one.state === "waiting" ? undefined : one.wrote })) });
 }
 
-/** The message of `kind` that goes next: it waits its turn, and none said before it in its conversation still waits for the link or for room (`held`). */
-export function nextToGo(sent: readonly SentMessage[], kind: Kind, held: (message: SentMessage) => boolean = () => false): SentMessage | undefined {
+/** The message of `kind` that goes next: it waits its turn, and none said before it in its conversation still waits for the link or for room (`held`). One that waits for an answer (`asked`) lets words said after it by: they may be that answer. */
+export function nextToGo(sent: readonly SentMessage[], kind: Kind, held: (message: SentMessage) => boolean = () => false, asked: (message: SentMessage) => boolean = () => false): SentMessage | undefined {
   // After a lost link its files go up again first, or the computer is asked whether it still has them.
   const stays = (one: SentMessage) => holding.has(one.id) || (one.state === "waiting" && (held(one) || filesOnTheirWay(sentBox(one.id))));
-  return sent.find((one, at) => one.to.kind === kind && one.state === "waiting" && !stays(one) && !sent.slice(0, at).some((before) => before.place === one.place && (before.state === "later" || stays(before))));
+  return sent.find((one, at) => one.to.kind === kind && one.state === "waiting" && !stays(one) && !asked(one) && !sent.slice(0, at).some((before) => before.place === one.place && (before.state === "later" || (stays(before) && !asked(before)))));
+}
+
+/** `sent` with `next` before what waits in its conversation and it went past, so each stands where it was sent. */
+export function inTurn(sent: readonly SentMessage[], next: SentMessage): readonly SentMessage[] {
+  const at = sent.findIndex((one) => one.place === next.place && one.state === "waiting");
+  if (at < 0 || sent[at] === next) return sent;
+  const others = sent.filter((one) => one !== next);
+  return [...others.slice(0, at), next, ...others.slice(at)];
 }
 
 /** The computer said something new: what waited for the link goes, asks, or waits on. */
@@ -179,9 +187,10 @@ export function answered(id: number, has: "taken" | "never" | "unknown", way: Wa
 
 /** The computer took a file or refused it: what waited for its files goes, and a message one of whose files did not go up comes back with those said after it. */
 export function filesAnswered(way: Way): void {
-  const failed = usePhone.getState().sent.find((one) => one.to.kind === way.kind && one.state === "waiting" && filesFailed(sentBox(one.id)));
+  const { sent } = usePhone.getState();
+  const failed = sent.find((one) => one.to.kind === way.kind && one.state === "waiting" && filesFailed(sentBox(one.id)));
   if (failed) {
-    const back = new Set(usePhone.getState().sent.filter((one) => one.place === failed.place && one.state === "waiting" && one.id >= failed.id).map((one) => one.id));
+    const back = new Set(sent.slice(sent.indexOf(failed)).filter((one) => one.place === failed.place && one.state === "waiting").map((one) => one.id));
     way.back(failed.place, "attachment_failed", (one) => back.has(one.id));
   }
   way.send();
